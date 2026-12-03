@@ -78,7 +78,7 @@ def validate(df):
 
     duplicates_count = df.duplicated(subset=["bs_published_date"] + BOOK_KEY).sum()
     if duplicates_count > 0:
-        raise ValueError(f"There are {duplicates_count} duplicate rows for the same date, list and Book URI in the DataFrame")
+        raise ValueError(f"There are {duplicates_count} duplicate rows for the same date, list, title and author in the DataFrame")
 
     invalid_rank_count = (df["rank"] <= 0).sum()
     invalid_weeks_on_list_count = (df["weeks_on_list"] <= 0).sum()
@@ -142,7 +142,7 @@ def main():
     print(f"Combined {len(dfs)} DataFrames into one stacked DataFrame.")
 
     processed_df = drop_audio_lists(processed_df)
-    #processed_df = drop_ambiguous_titles(processed_df)
+    processed_df = drop_ambiguous_titles(processed_df)
 
     validate(processed_df)
     print("Validation passed")
