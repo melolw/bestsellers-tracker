@@ -47,12 +47,39 @@ whether strong debuts last, whether books that enter low ever climb, and which l
    python src/transform.py   # builds data/processed/bestsellers.csv
    ```
 
+## how it works
+
+1. **extract** (`src/extract.py`): fetches the latest week from the API, then walks back week by week using `previous_published_date` until `WEEKS_TO_FETCH` weeks are covered. Each week's response is saved untouched as `data/raw/lists_<date>.json`. Weeks that already have a file are loaded from disk instead of the API, so re-running only fetches new weeks. Calls are spaced 12 seconds apart (the API allows 5 requests per minute).
+2. **transform** (`src/transform.py`): flattens every raw file into one row per book per list, checks each week's row count against the API's `num_results`, stacks all weeks, drops audio lists and ambiguous books, validates the result and saves `data/processed/bestsellers.csv`.
+
+## design decisions
+
+- **raw data is saved before transforming**, so the transform can be fixed and re-run without calling the API again.
+- **the processed table is fully rebuilt on every run** instead of updated incrementally: with this data size it takes about a second, and fixes to the transform apply to all weeks at once.
+- **grain: one row per week, list and book** (`bs_published_date`, `list_id`, `title`, `author`).
+- **books are identified by title + author.** Neither the ISBN nor `book_uri` is consistent enough (see data notes).
+- **ambiguous books are dropped:** if two different books share the same title and author on the same list in the same week, that book is removed from that list for every week, because its rows can't be attributed to the right book.
+- **audio lists are excluded** to keep the project focused on print and e-books.
+- **validation stops the pipeline** on missing keys, duplicate rows at the grain or out-of-range values, so bad data is never saved.
+- **CSV for now**; Parquet would keep column types, but isn't needed at this size.
+
+## data notes
+
+- **debuts** have `weeks_on_list == 1` (never 0). **re-entries** are books with `rank_last_week == 0` but `weeks_on_list > 1`.
+- **lists differ in length** (e.g. 10 or 15 books), and some are published monthly rather than weekly.
+- **`published_date` is later than the release date**: it's the date of the print issue, while the list is released online the Wednesday before.
+- **ISBNs are unreliable as a key:** `primary_isbn13` was empty for 100 rows (17 books) between December 2025 and March 2026, and audio lists sometimes use product codes instead of ISBNs.
+- **`book_uri` can change during a book's run:** e.g. *26 Beauties* kept counting `weeks_on_list` (1 → 2) while its `book_uri` changed. 95 books had this issue within the same list (as of December 2026).
+- **title + author has one known collision:** two different *Dog Man* volumes are both listed as "DOG MAN" by Dav Pilkey on list 719, so that book is excluded from that list.
+- the raw folder keeps growing over time: `WEEKS_TO_FETCH` controls how far back each extract run looks, and transform always uses every saved week.
+
 ## project status
 
 - [x] explore the API's data to get a feeling on how it is structured, what data is relevant for me and what some of these actually mean
 - [x] formulate some questions I want to answer using the data
 - [x] write my first scripts to start having a pipeline that stores the data for later analysis
-- [ ] backfill more weeks of history (e.g. 6 months)
+- [x] backfill a year of history
+- [x] choose a reliable book identifier and handle ambiguous titles
 - [ ] analysis notebook answering the three questions
 - [ ] load the processed data into Postgres (Docker)
 - [ ] run the pipeline automatically every week with GitHub Actions
