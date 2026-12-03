@@ -6,6 +6,7 @@ RAW_DIR = Path("data/raw")
 PROCESSED_DIR = Path("data/processed")
 COLUMNS = ["bs_published_date", "list_id", "list_name", "author", "title", "rank", "rank_last_week", "weeks_on_list"]
 BOOK_KEY = ["list_id", "title", "author"]
+EXCLUDED_LIST_IDS = [4, 10018] #old lists that were discontinued
 
 def find_raw_files():
     """Look up and retrieve the paths to the raw data files
@@ -47,6 +48,19 @@ def drop_audio_lists(df):
     df_without_audio = df[~is_audio]
     print(f"DataFrame now has {len(df_without_audio)} rows after removing {is_audio.sum()} rows.")
     return df_without_audio.reset_index(drop=True)
+
+def drop_excluded_lists(df):
+    """Remove rows from lists that are excluded from the analysis.
+    The NYT restructured its paperback lists in April 2026: Paperback
+    Nonfiction (ID 4) restarted under a new ID with reset counters, and
+    Mass Market (ID 10018) was discontinued. Books on lists that end
+    would look like they dropped off, so these lists are excluded.
+    Args: DataFrame with one row per book, list and week.
+    Returns: DataFrame: Without rows from EXCLUDED_LIST_IDS, with a reset index.
+    """
+    is_excluded = df["list_id"].isin(EXCLUDED_LIST_IDS)
+    print(f"Removed {is_excluded.sum()} rows from the DataFrame that came from excluded lists.")
+    return df[~is_excluded].reset_index(drop=True)
 
 def combine_weeks(dfs):
     """Stack the weekly DataFrames into one table, sort it and set the column types.
@@ -141,6 +155,7 @@ def main():
     processed_df = combine_weeks(dfs)
     print(f"Combined {len(dfs)} DataFrames into one stacked DataFrame.")
 
+    processed_df = drop_excluded_lists(processed_df)
     processed_df = drop_audio_lists(processed_df)
     processed_df = drop_ambiguous_titles(processed_df)
 
