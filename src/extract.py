@@ -7,6 +7,7 @@ import time
 
 BASE_URL = "https://api.nytimes.com/svc/books/v3/lists/overview.json"
 RAW_DIR = Path("data/raw")
+WEEKS_TO_FETCH = 52
 
 def get_api_key():
     """Load the NYT API key from the .env file."""
@@ -58,7 +59,7 @@ def main():
 
     current_week = data["results"]["previous_published_date"]
 
-    for _ in range(4):
+    for _ in range(WEEKS_TO_FETCH - 1):
 
         path = raw_path(current_week)
 

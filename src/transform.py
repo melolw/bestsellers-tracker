@@ -4,7 +4,8 @@ import pandas as pd
 
 RAW_DIR = Path("data/raw")
 PROCESSED_DIR = Path("data/processed")
-COLUMNS = ["bs_published_date", "list_id", "list_name", "primary_isbn13", "author", "title", "rank", "rank_last_week", "weeks_on_list"]
+COLUMNS = ["bs_published_date", "list_id", "list_name", "author", "title", "rank", "rank_last_week", "weeks_on_list"]
+BOOK_KEY = ["list_id", "title", "author"]
 
 def find_raw_files():
     """Look up and retrieve the paths to the raw data files
@@ -37,6 +38,16 @@ def flatten_week(payload):
     
     return df[COLUMNS]
 
+def drop_audio_lists(df):
+    """Removes any rows that belong to an audiobook based list.
+    Args: original DataFrame
+    Returns: DataFrame without Audiobook rows
+    """
+    is_audio = df["list_name"].str.contains("audio", case=False)
+    df_without_audio = df[~is_audio]
+    print(f"DataFrame now has {len(df_without_audio)} rows after removing {is_audio.sum()} rows.")
+    return df_without_audio.reset_index(drop=True)
+
 def combine_weeks(dfs):
     """Stack the weekly DataFrames into one table, sort it and set the column types.
     Rows are sorted by published date, then list ID, then rank, so
@@ -52,27 +63,51 @@ def combine_weeks(dfs):
 
 def validate(df):
     """Run data-quality checks on the combined DataFrame.
-    Checks that every row has an ISBN-13, that no book appears twice
+    Checks that every row has a Book URI, that no book appears twice
     for the same date and list, and that rank, weeks_on_list and
     rank_last_week are within valid ranges.
     Args: The combined DataFrame from combine_weeks.
     Raises: ValueError if any check fails.
     """
-    isbn_13 = df["primary_isbn13"]
-    isbn_13_isna_sum = isbn_13.isna().sum()
-    isbn_13_emptystr_sum = (isbn_13 == "").sum()
-    if isbn_13_isna_sum > 0 or isbn_13_emptystr_sum > 0:
-        raise ValueError(f"{isbn_13_isna_sum} ISBN13 values are NA, {isbn_13_emptystr_sum} ISBN13 values are empty strings")
+    for column in ["title", "author"]:
+        values = df[column]
+        isna_sum = values.isna().sum()
+        emptystr_sum = (values == "").sum()
+        if isna_sum > 0 or emptystr_sum > 0:
+            raise ValueError(f"{isna_sum} {column} values are NA, {emptystr_sum} {column} values are empty strings")
 
-    duplicates_count = df.duplicated(subset=["bs_published_date", "list_id", "primary_isbn13"]).sum()
+    duplicates_count = df.duplicated(subset=["bs_published_date"] + BOOK_KEY).sum()
     if duplicates_count > 0:
-        raise ValueError(f"There are {duplicates_count} duplicate rows for the same date, list and ISBN in the DataFrame")
+        raise ValueError(f"There are {duplicates_count} duplicate rows for the same date, list and Book URI in the DataFrame")
 
     invalid_rank_count = (df["rank"] <= 0).sum()
     invalid_weeks_on_list_count = (df["weeks_on_list"] <= 0).sum()
     invalid_rank_last_week_count = (df["rank_last_week"] < 0).sum()
     if invalid_rank_count > 0 or invalid_weeks_on_list_count > 0 or invalid_rank_last_week_count > 0:
         raise ValueError(f"There are {invalid_rank_count} rows with ranks < 1, {invalid_weeks_on_list_count} rows with weeks_on_list < 1 and {invalid_rank_last_week_count} rows with rank_last_week < 0.")
+
+def drop_ambiguous_titles(df):
+    """Drop books that can't be told apart by title and author.
+    If two rows share the same date, list, title and author, they are
+    different books with the same name (e.g. volumes of a series
+    listed under the series title). Such a book is dropped from that
+    list for every week, not just the colliding weeks, because its
+    rows can't be attributed to the right book.
+    Args: DataFrame with one row per book, list and week.
+    Returns: DataFrame: A copy without the ambiguous books, with a reset index.
+    """
+    df = df.copy()
+    df["collides"] = df.duplicated(subset=["bs_published_date"] + BOOK_KEY, keep=False)
+    df["ambiguous"] = df.groupby(BOOK_KEY)["collides"].transform("any")
+    kept = df[~df["ambiguous"]]
+    nb_dropped = len(df) - len(kept)
+    print(f"{nb_dropped} rows were dropped due to ambiguous books.")
+    if nb_dropped > 0:
+        print("Dropped books:")
+        print(df.loc[df["ambiguous"], BOOK_KEY].drop_duplicates())
+    kept = kept.drop(columns=["collides", "ambiguous"])
+    return kept.reset_index(drop=True)
+
 
 def save_processed(df):
     """Save the processed DataFrame as a CSV file.
@@ -105,6 +140,9 @@ def main():
 
     processed_df = combine_weeks(dfs)
     print(f"Combined {len(dfs)} DataFrames into one stacked DataFrame.")
+
+    processed_df = drop_audio_lists(processed_df)
+    #processed_df = drop_ambiguous_titles(processed_df)
 
     validate(processed_df)
     print("Validation passed")
