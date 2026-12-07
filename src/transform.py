@@ -4,7 +4,7 @@ import pandas as pd
 
 RAW_DIR = Path("data/raw")
 PROCESSED_DIR = Path("data/processed")
-COLUMNS = ["bs_published_date", "list_id", "list_name", "author", "title", "rank", "rank_last_week", "weeks_on_list"]
+COLUMNS = ["bs_published_date", "list_id", "list_name", "updated", "author", "title", "rank", "rank_last_week", "weeks_on_list"]
 BOOK_KEY = ["list_id", "title", "author"]
 EXCLUDED_LIST_IDS = [4, 10018] #old lists that were discontinued
 
@@ -29,7 +29,7 @@ def flatten_week(payload):
     """
     bs_lists = payload["results"]["lists"]
     published_date = payload["results"]["published_date"]
-    df = pd.json_normalize(data=bs_lists, record_path="books", meta=["list_name", "list_id"])
+    df = pd.json_normalize(data=bs_lists, record_path="books", meta=["list_name", "list_id", "updated"])
     df["bs_published_date"] = published_date
 
     df_rows = len(df)
