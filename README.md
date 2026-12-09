@@ -79,7 +79,8 @@ docker compose exec db psql -U bestsellers -d bestsellers
 1. **extract** (`src/extract.py`): fetches the latest week from the API, then walks back week by week using `previous_published_date` until `WEEKS_TO_FETCH` weeks are covered. Each week's response is saved untouched as `data/raw/lists_<date>.json`. Weeks that already have a file are loaded from disk instead of the API, so re-running only fetches new weeks. Calls are spaced 12 seconds apart (the API allows 5 requests per minute).
 2. **transform** (`src/transform.py`): flattens every raw file into one row per book per list, checks each week's row count against the API's `num_results`, stacks all weeks, drops excluded lists, audio lists and ambiguous books, validates the result and saves `data/processed/bestsellers.csv`.
 3. **load** (`src/load.py`): replaces the contents of the `bestsellers` table in Postgres with the processed data, in a single transaction, then checks that the table's row count matches the CSV. The table is defined in `sql/schema.sql`, and Postgres runs in Docker (`docker-compose.yml`).
-4. **analysis** (`notebooks/02_analysis.ipynb`): answers the three questions from the processed table. `notebooks/01_explore_nyt.ipynb` documents how the API data and its quirks were explored.
+4. **weekly run** (`.github/workflows/weekly.yml`): every Thursday morning (UTC), after the NYT releases its new lists, GitHub Actions runs extract and transform and commits the new raw file and the updated processed table back to the repository. It can also be started manually from the Actions tab.
+5. **analysis** (`notebooks/02_analysis.ipynb`): answers the three questions from the processed table. `notebooks/01_explore_nyt.ipynb` documents how the API data and its quirks were explored.
  
 ## design decisions
  
@@ -95,6 +96,9 @@ docker compose exec db psql -U bestsellers -d bestsellers
 - **the database enforces the grain too:** the table's primary key is the four grain columns, so Postgres itself rejects duplicate rows.
 - **the load is a full refresh, not an upsert:** the table is emptied and refilled in one transaction. This matches the fully rebuilt processed table, also removes rows that were dropped from the data, and never leaves the table empty or half-filled if the load fails. Upserts would only be needed for incremental loads.
 - **Postgres runs in Docker**, so the database setup is the same on every machine and can be recreated with one command. Credentials are read from `.env` and never committed.
+- **the data is committed to the repository:** each GitHub Actions run starts on an empty machine, so the raw files are versioned in Git, letting extract skip weeks already saved and transform rebuild from the full history. This works because the data is small (one JSON file per week); larger data would go to cloud storage instead.
+- **Postgres stays local:** the scheduled run updates the files in the repository, and `load.py` refreshes the local database for analysis after a `git pull`.
+- **the API key is a GitHub secret** in the scheduled run, passed only to the extract step.
 - **CSV between transform and load for now**; Parquet would keep column types, but isn't needed at this size.
  
 ## data notes
@@ -118,5 +122,5 @@ docker compose exec db psql -U bestsellers -d bestsellers
 - [x] choose a reliable book identifier and handle ambiguous titles
 - [x] analysis notebook answering the three questions
 - [x] load the processed data into Postgres (Docker)
-- [ ] run the pipeline automatically every week with GitHub Actions
+- [x] run the pipeline automatically every week with GitHub Actions
  
