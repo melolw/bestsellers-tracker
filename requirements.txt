@@ -3,3 +3,5 @@ requests
 python-dotenv
 ipykernel
 matplotlib
+sqlalchemy
+psycopg[binary]
