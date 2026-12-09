@@ -77,7 +77,7 @@ def combine_weeks(dfs):
 
 def validate(df):
     """Run data-quality checks on the combined DataFrame.
-    Checks that every row has a Book URI, that no book appears twice
+    Checks that no book appears twice (title, author, list_id)
     for the same date and list, and that rank, weeks_on_list and
     rank_last_week are within valid ranges.
     Args: The combined DataFrame from combine_weeks.
